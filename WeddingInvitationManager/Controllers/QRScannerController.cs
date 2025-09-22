@@ -193,4 +193,88 @@ public class QRScannerController : Controller
 
         return View("GuardScanner", model);
     }
+
+    // Public scanner endpoint that accepts userId for authentication
+    [AllowAnonymous]
+    public async Task<IActionResult> PublicScanner(int id, string userId)
+    {
+        if (string.IsNullOrEmpty(userId))
+            return BadRequest("User ID is required");
+
+        // Verify that the user owns this event
+        var eventEntity = await _context.Events
+            .FirstOrDefaultAsync(e => e.Id == id && e.UserId == userId);
+
+        if (eventEntity == null)
+            return NotFound("Event not found or you don't have permission to access it");
+
+        var model = new QRScannerViewModel
+        {
+            EventId = id,
+            EventName = eventEntity.Name
+        };
+
+        // Use the regular Scanner view but pass userId in ViewBag for the public version
+        ViewBag.UserId = userId;
+        ViewBag.IsPublicAccess = true;
+        
+        return View("Scanner", model);
+    }
+
+    // Public ProcessScan endpoint for public scanner access
+    [AllowAnonymous]
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ProcessScanPublic([FromBody] ProcessScanPublicRequest request)
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(request.UserId))
+                return Json(new { success = false, message = "User ID is required" });
+
+            // Verify that the user owns this event
+            var eventEntity = await _context.Events
+                .FirstOrDefaultAsync(e => e.Id == request.EventId && e.UserId == request.UserId);
+
+            if (eventEntity == null)
+                return Json(new { success = false, message = "Event not found or permission denied" });
+
+            var result = await _qrScanService.ProcessQRScanAsync(
+                request.QRCode, 
+                request.GuardName, 
+                request.EventId,
+                HttpContext.Connection.RemoteIpAddress?.ToString());
+
+            // Determine if scan is valid (only Valid result is considered successful)
+            var isValid = result.Result == Models.ScanResult.Valid;
+
+            // Notify all connected clients about the scan
+            await _hubContext.NotifyQRScanAsync(request.EventId, new
+            {
+                result.Result,
+                result.Message,
+                result.GuestName,
+                result.Category,
+                result.IsVip,
+                ScanTime = DateTime.UtcNow,
+                GuardName = request.GuardName,
+                IsValid = isValid
+            });
+
+            // Update stats
+            var stats = await _qrScanService.GetScanStatsAsync(request.EventId);
+            await _hubContext.NotifyStatsUpdateAsync(request.EventId, stats);
+
+            return Json(new { 
+                success = true, 
+                data = result,
+                isValid = isValid,
+                message = result.Message
+            });
+        }
+        catch (Exception ex)
+        {
+            return Json(new { success = false, message = ex.Message });
+        }
+    }
 }

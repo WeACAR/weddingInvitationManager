@@ -1,7 +1,7 @@
 ﻿@model WeddingInvitationManager.Models.ViewModels.QRScannerViewModel
 
 @{
-    ViewData["Title"] = "QR Scanner - " + Model.EventName;
+    ViewData["Title"] = "QR Scanner - " + Model.EventName + (ViewBag.IsPublicAccess == true ? " (Public Access)" : "");
 }
 
 <div class="container-fluid">
@@ -9,8 +9,8 @@
         <div class="col-md-8">
             <div class="card">
                 <div class="card-header bg-primary text-white">
-                    <h4><i class="fas fa-qrcode"></i> Fast QR Scanner - @Model.EventName</h4>
-                    <small>Scan multiple QR codes quickly</small>
+                    <h4><i class="fas fa-qrcode"></i> Fast QR Scanner - @Model.EventName@(ViewBag.IsPublicAccess == true ? " (Public Access)" : "")</h4>
+                    <small>Scan multiple QR codes quickly@(ViewBag.IsPublicAccess == true ? " - Public scanning enabled" : "")</small>
                 </div>
                 <div class="card-body">
                     @Html.AntiForgeryToken()
@@ -227,6 +227,8 @@
 import QrScanner from 'https://unpkg.com/qr-scanner@1.4.2/qr-scanner.min.js';
 
 const eventId = @Model.EventId;
+const isPublicAccess = @((ViewBag.IsPublicAccess ?? false).ToString().ToLower());
+const userId = '@(ViewBag.UserId ?? "")';
 let qrScanner = null;
 let soundEnabled = true;
 let scanCount = 0;
@@ -371,17 +373,27 @@ async function processQRScan(result) {
 
         const token = document.querySelector('input[name="__RequestVerificationToken"]').value;
         
-        const response = await fetch('/QRScanner/ProcessScan', {
+        const endpoint = isPublicAccess ? '/QRScanner/ProcessScanPublic' : '/QRScanner/ProcessScan';
+        const requestBody = isPublicAccess ? 
+            {
+                QRCode: qrCode,
+                GuardName: guardName,
+                EventId: eventId,
+                UserId: userId
+            } :
+            {
+                QRCode: qrCode,
+                GuardName: guardName,
+                EventId: eventId
+            };
+        
+        const response = await fetch(endpoint, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
                 'RequestVerificationToken': token
             },
-            body: JSON.stringify({
-                QRCode: qrCode,
-                GuardName: guardName,
-                EventId: eventId
-            })
+            body: JSON.stringify(requestBody)
         });
 
         const data = await response.json();

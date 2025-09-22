@@ -79,6 +79,9 @@ public class EventsController : Controller
         if (eventEntity == null)
             return NotFound();
 
+        // Pass the current user ID to the view for public scanner URL generation
+        ViewBag.CurrentUserId = userId;
+
         return View(eventEntity);
     }
 
