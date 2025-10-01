@@ -15,7 +15,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("WeddingInvitationManager")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+b7a4d7a5bb96f379c3664b0657e5ce18bebbf861")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+f45665e4447daa1d58a6239d6d6254dbe1f7ded8")]
 [assembly: System.Reflection.AssemblyProductAttribute("WeddingInvitationManager")]
 [assembly: System.Reflection.AssemblyTitleAttribute("WeddingInvitationManager")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

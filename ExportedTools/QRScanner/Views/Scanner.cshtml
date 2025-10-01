@@ -1,0 +1,695 @@
+@model YourProject.Models.ViewModels.QRScannerViewModel
+
+@{
+    ViewData["Title"] = "QR Scanner - " + Model.EventName + (ViewBag.IsPublicAccess == true ? " (Public Access)" : "");
+}
+
+<div class="container-fluid">
+    <div class="row">
+        <div class="col-md-8">
+            <div class="card">
+                <div class="card-header bg-primary text-white">
+                    <h4><i class="fas fa-qrcode"></i> Fast QR Scanner - @Model.EventName@(ViewBag.IsPublicAccess == true ? " (Public Access)" : "")</h4>
+                    <small>Scan multiple QR codes quickly@(ViewBag.IsPublicAccess == true ? " - Public scanning enabled" : "")</small>
+                </div>
+                <div class="card-body">
+                    @Html.AntiForgeryToken()
+                    <div id="video-container" class="position-relative mb-3">
+                        <video id="qr-video" class="w-100" style="max-height: 400px;" playsinline></video>
+                        <div class="scan-overlay"></div>
+                        <div id="scan-status" class="position-absolute top-0 start-0 m-2 px-3 py-1 rounded bg-dark text-white">
+                            Ready to scan
+                        </div>
+                    </div>
+                    
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <label for="guardName" class="form-label">Guard Name</label>
+                                <input type="text" class="form-control" id="guardName" placeholder="Enter your name" required>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <label for="camera-select" class="form-label">Camera</label>
+                                <select id="camera-select" class="form-select">
+                                    <option value="">Select Camera...</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="d-flex gap-2 mb-3">
+                        <button id="start-btn" class="btn btn-success">
+                            <i class="fas fa-play"></i> Start Scanner
+                        </button>
+                        <button id="stop-btn" class="btn btn-danger" disabled>
+                            <i class="fas fa-stop"></i> Stop Scanner
+                        </button>
+                        <button id="toggle-sound" class="btn btn-outline-secondary">
+                            <i class="fas fa-volume-up"></i> Sound: ON
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-4">
+            <!-- Live Stats -->
+            <div class="card mb-3">
+                <div class="card-header">
+                    <h5><i class="fas fa-chart-bar"></i> Live Stats</h5>
+                </div>
+                <div class="card-body">
+                    <div class="row text-center">
+                        <div class="col-6">
+                            <div class="stat-box bg-success text-white p-2 rounded mb-2">
+                                <div class="h4 mb-0" id="valid-count">0</div>
+                                <small>Valid</small>
+                            </div>
+                        </div>
+                        <div class="col-6">
+                            <div class="stat-box bg-danger text-white p-2 rounded mb-2">
+                                <div class="h4 mb-0" id="invalid-count">0</div>
+                                <small>Invalid</small>
+                            </div>
+                        </div>
+                        <div class="col-6">
+                            <div class="stat-box bg-warning text-white p-2 rounded">
+                                <div class="h4 mb-0" id="used-count">0</div>
+                                <small>Already Used</small>
+                            </div>
+                        </div>
+                        <div class="col-6">
+                            <div class="stat-box bg-info text-white p-2 rounded">
+                                <div class="h4 mb-0" id="scan-rate">0/min</div>
+                                <small>Scan Rate</small>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Recent Scans -->
+            <div class="card">
+                <div class="card-header">
+                    <h5><i class="fas fa-history"></i> Recent Scans</h5>
+                </div>
+                <div class="card-body p-0">
+                    <div id="recent-scans" style="max-height: 300px; overflow-y: auto;">
+                        <!-- Recent scans will be populated here -->
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+.scan-overlay {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    pointer-events: none;
+    border: 2px solid rgba(255, 255, 255, 0.5);
+    border-radius: 8px;
+}
+
+.scan-result {
+    padding: 12px;
+    margin: 8px 0;
+    border-radius: 8px;
+    border-left: 4px solid;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    transition: all 0.3s ease;
+}
+
+.scan-result:hover {
+    transform: translateX(5px);
+    box-shadow: 0 4px 8px rgba(0,0,0,0.15);
+}
+
+.scan-result.valid {
+    background-color: #d4edda;
+    border-left-color: #28a745;
+}
+
+.scan-result.used {
+    background-color: #fff3cd;
+    border-left-color: #ffc107;
+}
+
+.scan-result.invalid {
+    background-color: #f8d7da;
+    border-left-color: #dc3545;
+}
+
+.stat-box {
+    transition: all 0.3s ease;
+}
+
+.stat-box:hover {
+    transform: scale(1.05);
+}
+
+#video-container {
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+#scan-status {
+    font-weight: bold;
+    font-size: 0.9em;
+    transition: all 0.2s ease; /* Faster transitions */
+}
+
+/* Pulse animation - FASTER and more prominent */
+@@keyframes pulse {
+    0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.7); }
+    50% { transform: scale(1.08); box-shadow: 0 0 0 5px rgba(255, 255, 255, 0.3); }
+    100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(255, 255, 255, 0); }
+}
+
+/* Fast flash animation for instant feedback */
+@@keyframes flash {
+    0% { background-color: inherit; }
+    50% { background-color: #ffffff; color: #000000; }
+    100% { background-color: inherit; }
+}
+
+/* Loading spinner */
+.loading-spinner {
+    animation: spin 1s linear infinite;
+}
+
+@@keyframes spin {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+}
+
+/* Smooth transitions for recent scans */
+#recent-scans {
+    max-height: 400px;
+    overflow-y: auto;
+}
+
+#recent-scans::-webkit-scrollbar {
+    width: 6px;
+}
+
+#recent-scans::-webkit-scrollbar-track {
+    background: #f1f1f1;
+    border-radius: 3px;
+}
+
+#recent-scans::-webkit-scrollbar-thumb {
+    background: #888;
+    border-radius: 3px;
+}
+
+#recent-scans::-webkit-scrollbar-thumb:hover {
+    background: #555;
+}
+    background: #000;
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+#qr-video {
+    display: block;
+    border-radius: 8px;
+}
+</style>
+
+<script type="module">
+import QrScanner from 'https://unpkg.com/qr-scanner@1.4.2/qr-scanner.min.js';
+
+const eventId = @Model.EventId;
+const isPublicAccess = @((ViewBag.IsPublicAccess ?? false).ToString().ToLower());
+const userId = '@(ViewBag.UserId ?? "")';
+let qrScanner = null;
+let soundEnabled = true;
+let scanCount = 0;
+let validCount = 0;
+let invalidCount = 0;
+let usedCount = 0;
+let lastScanTime = Date.now();
+let scanTimes = [];
+
+// Audio context for scan sounds
+const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+
+// Elements
+const video = document.getElementById('qr-video');
+const startBtn = document.getElementById('start-btn');
+const stopBtn = document.getElementById('stop-btn');
+const guardNameInput = document.getElementById('guardName');
+const cameraSelect = document.getElementById('camera-select');
+const scanStatus = document.getElementById('scan-status');
+const toggleSoundBtn = document.getElementById('toggle-sound');
+
+// SignalR connection
+const connection = new signalR.HubConnectionBuilder()
+    .withUrl("/qrScanHub")
+    .build();
+
+// Initialize SignalR
+async function initSignalR() {
+    try {
+        await connection.start();
+        await connection.invoke("JoinEventGroup", eventId.toString());
+        console.log("SignalR connected");
+    } catch (err) {
+        console.error("SignalR connection error:", err);
+    }
+}
+
+// Load cameras
+async function loadCameras() {
+    try {
+        const cameras = await QrScanner.listCameras(true);
+        cameraSelect.innerHTML = '<option value="">Select Camera...</option>';
+        
+        cameras.forEach((camera, index) => {
+            const option = document.createElement('option');
+            option.value = camera.id;
+            option.textContent = camera.label || `Camera ${index + 1}`;
+            cameraSelect.appendChild(option);
+        });
+
+        if (cameras.length > 0) {
+            cameraSelect.value = cameras[0].id;
+        }
+    } catch (error) {
+        console.error('Error loading cameras:', error);
+        alert('Camera access denied. Please allow camera access and refresh the page.');
+    }
+}
+
+// Play sound
+function playSound(frequency, duration) {
+    if (!soundEnabled) return;
+    
+    const oscillator = audioContext.createOscillator();
+    const gainNode = audioContext.createGain();
+    
+    oscillator.connect(gainNode);
+    gainNode.connect(audioContext.destination);
+    
+    oscillator.frequency.value = frequency;
+    oscillator.type = 'sine';
+    
+    gainNode.gain.setValueAtTime(0.3, audioContext.currentTime);
+    gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + duration);
+    
+    oscillator.start(audioContext.currentTime);
+    oscillator.stop(audioContext.currentTime + duration);
+}
+
+// Update scan rate
+function updateScanRate() {
+    const now = Date.now();
+    scanTimes = scanTimes.filter(time => now - time < 60000); // Keep only last minute
+    const rate = scanTimes.length;
+    const scanRateElement = document.getElementById('scan-rate');
+    if (scanRateElement) {
+        scanRateElement.textContent = `${rate}/min`;
+    }
+}
+
+// Process QR scan - OPTIMIZED FOR LIGHTNING SPEED
+let processingQR = false;
+const processedCodes = new Map(); // Use Map for better performance
+
+async function processQRScan(result) {
+    const guardName = guardNameInput.value.trim();
+    if (!guardName) {
+        alert('Please enter your guard name');
+        return;
+    }
+
+    // Use the QR code directly (no URL parsing)
+    const qrCode = result.data;
+    const now = Date.now();
+
+    // IMMEDIATELY pause scanning when QR detected to prevent duplicates
+    if (processingQR) {
+        return; // Already processing, ignore
+    }
+
+    // Check if we've processed this code recently (within 2 seconds)
+    if (processedCodes.has(qrCode)) {
+        const lastProcessed = processedCodes.get(qrCode);
+        if (now - lastProcessed < 2000) {
+            return; // Too recent, ignore
+        }
+    }
+
+    // PAUSE SCANNING IMMEDIATELY for exclusive processing
+    if (qrScanner) {
+        qrScanner.pause();
+    }
+
+    // INSTANT visual feedback - flash the screen immediately!
+    scanStatus.style.animation = 'flash 0.2s ease-in-out';
+    
+    // Mark as processing and add to processed codes
+    processingQR = true;
+    processedCodes.set(qrCode, now);
+
+    // Clean up old entries (keep Map size manageable)
+    for (const [code, timestamp] of processedCodes.entries()) {
+        if (now - timestamp > 10000) { // Remove entries older than 10 seconds
+            processedCodes.delete(code);
+        }
+    }
+
+    try {
+        // Show instant feedback - immediate processing state
+        scanStatus.textContent = 'Processing...';
+        scanStatus.className = 'position-absolute top-0 start-0 m-2 px-3 py-1 rounded bg-warning text-dark';
+
+        const token = document.querySelector('input[name="__RequestVerificationToken"]').value;
+        
+        const endpoint = isPublicAccess ? '/QRScanner/ProcessScanPublic' : '/QRScanner/ProcessScan';
+        const requestBody = isPublicAccess ? 
+            {
+                QRCode: qrCode,
+                GuardName: guardName,
+                EventId: eventId,
+                UserId: userId
+            } :
+            {
+                QRCode: qrCode,
+                GuardName: guardName,
+                EventId: eventId
+            };
+        
+        const response = await fetch(endpoint, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'RequestVerificationToken': token
+            },
+            body: JSON.stringify(requestBody)
+        });
+
+        const data = await response.json();
+        
+        if (data.success) {
+            // Use the new isValid boolean and message for better feedback
+            handleScanResult(data.data, data.isValid, data.message);
+        } else {
+            handleScanError(data.message);
+        }
+    } catch (error) {
+        console.error('Error processing scan:', error);
+        handleScanError('Network error occurred');
+    } finally {
+        processingQR = false;
+        
+        // IMMEDIATELY resume scanning - no delays!
+        if (qrScanner && qrScanner._active !== false) { // Resume if scanner exists and was active
+            try {
+                qrScanner.start();
+            } catch (resumeError) {
+                console.warn('Scanner resume error:', resumeError);
+                // If resume fails, scanner might already be running, which is fine
+            }
+        }
+        
+        // Reset status quickly
+        setTimeout(() => {
+            if (!processingQR) { // Only reset if not processing another scan
+                scanStatus.textContent = 'Ready to scan';
+                scanStatus.className = 'position-absolute top-0 start-0 m-2 px-3 py-1 rounded bg-success text-white';
+            }
+        }, 300); // Even faster - 300ms
+    }
+}
+
+// Handle scan result
+function handleScanResult(result, isValid, message) {
+    scanCount++;
+    scanTimes.push(Date.now());
+    
+    let statusClass, statusText, soundFreq;
+    
+    // Use the isValid boolean for simpler logic
+    if (isValid) {
+        validCount++;
+        statusClass = 'bg-success text-white';
+        statusText = `✓ ${message} - ${result.GuestName}`;
+        soundFreq = 800; // High pitch for success
+        const validCountElement = document.getElementById('valid-count');
+        if (validCountElement) {
+            validCountElement.textContent = validCount;
+        }
+    } else {
+        // Handle different types of invalid scans
+        if (result.Result === 2) { // Already Used
+            usedCount++;
+            statusClass = 'bg-warning text-dark';
+            statusText = `⚠ ${message} - ${result.GuestName}`;
+            soundFreq = 400; // Medium pitch for warning
+            const usedCountElement = document.getElementById('used-count');
+            if (usedCountElement) {
+                usedCountElement.textContent = usedCount;
+            }
+        } else { // Invalid/Expired/NotFound
+            invalidCount++;
+            statusClass = 'bg-danger text-white';
+            statusText = `✗ ${message}`;
+            soundFreq = 200; // Low pitch for error
+            const invalidCountElement = document.getElementById('invalid-count');
+            if (invalidCountElement) {
+                invalidCountElement.textContent = invalidCount;
+            }
+        }
+    }
+    
+    // Show result with animation - FASTER feedback
+    scanStatus.innerHTML = `<i class="fas fa-check-circle me-2"></i>${statusText}`;
+    scanStatus.className = `position-absolute top-0 start-0 m-2 px-3 py-1 rounded ${statusClass}`;
+    
+    // Add pulse animation - shorter duration
+    scanStatus.style.animation = 'pulse 0.3s ease-in-out';
+    
+    playSound(soundFreq, 0.15); // Shorter sound duration
+    addToRecentScans(result, isValid, message);
+    updateScanRate();
+    
+    // Auto-clear status much faster - 1 second instead of 2.5
+    setTimeout(() => {
+        if (qrScanner && !processingQR) {
+            scanStatus.textContent = 'Ready to scan';
+            scanStatus.className = 'position-absolute top-0 start-0 m-2 px-3 py-1 rounded bg-success text-white';
+            scanStatus.style.animation = '';
+        }
+    }, 1000); // Reduced from 2500ms to 1000ms
+}
+
+// Handle scan error
+function handleScanError(message) {
+    scanStatus.textContent = `Error: ${message}`;
+    scanStatus.className = 'position-absolute top-0 start-0 m-2 px-3 py-1 rounded bg-danger text-white';
+    playSound(150, 0.5); // Very low pitch for errors
+}
+
+// Add to recent scans list
+function addToRecentScans(result, isValid, message) {
+    const recentScans = document.getElementById('recent-scans');
+    const scanDiv = document.createElement('div');
+    
+    let resultClass, resultIcon;
+    
+    // Use the isValid boolean for cleaner logic
+    if (isValid) {
+        resultClass = 'valid'; 
+        resultIcon = '<i class="fas fa-check-circle text-success me-2"></i>';
+    } else if (result.Result === 2) { // Already Used
+        resultClass = 'used'; 
+        resultIcon = '<i class="fas fa-exclamation-triangle text-warning me-2"></i>';
+    } else { // Invalid/Expired/NotFound
+        resultClass = 'invalid'; 
+        resultIcon = '<i class="fas fa-times-circle text-danger me-2"></i>';
+    }
+    
+    scanDiv.className = `scan-result ${resultClass} mb-2`;
+    scanDiv.style.opacity = '0';
+    scanDiv.style.transform = 'translateY(-20px)';
+    scanDiv.innerHTML = `
+        <div class="d-flex justify-content-between align-items-center">
+            <div>
+                ${resultIcon}
+                <strong>${result.GuestName || 'Unknown'}</strong>
+                ${result.Category ? `<span class="badge bg-secondary ms-2">${result.Category}</span>` : ''}
+                ${result.IsVip ? '<span class="badge bg-warning ms-1">VIP</span>' : ''}
+                <br><small class="text-muted">${message || result.Message}</small>
+            </div>
+            <div class="text-end">
+                <small class="text-muted">${new Date().toLocaleTimeString()}</small>
+                <br><small class="text-muted">by ${result.GuardName || 'Guard'}</small>
+            </div>
+        </div>
+    `;
+    
+    if (recentScans) {
+        recentScans.insertBefore(scanDiv, recentScans.firstChild);
+        
+        // Animate in
+        setTimeout(() => {
+            scanDiv.style.transition = 'all 0.3s ease-out';
+            scanDiv.style.opacity = '1';
+            scanDiv.style.transform = 'translateY(0)';
+        }, 50);
+        
+        // Keep only last 15 scans
+        const scans = recentScans.children;
+        if (scans.length > 15) {
+            const lastScan = scans[scans.length - 1];
+            lastScan.style.transition = 'all 0.3s ease-out';
+            lastScan.style.opacity = '0';
+            lastScan.style.transform = 'translateY(20px)';
+            setTimeout(() => {
+                if (lastScan.parentNode) {
+                    recentScans.removeChild(lastScan);
+                }
+            }, 300);
+        }
+    }
+}
+
+// Start scanning
+async function startScanning() {
+    const guardName = guardNameInput.value.trim();
+    const selectedCamera = cameraSelect.value;
+    
+    if (!guardName) {
+        alert('Please enter your guard name');
+        return;
+    }
+    
+    if (!selectedCamera) {
+        alert('Please select a camera');
+        return;
+    }
+
+    try {
+        // Check if we're on HTTPS or localhost (required for camera access)
+        if (location.protocol !== 'https:' && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
+            alert('Camera access requires HTTPS. Please use HTTPS or localhost.');
+            return;
+        }
+
+        scanStatus.textContent = 'Starting camera...';
+        scanStatus.className = 'position-absolute top-0 start-0 m-2 px-3 py-1 rounded bg-info text-white';
+
+        qrScanner = new QrScanner(
+            video,
+            processQRScan,
+            {
+                preferredCamera: selectedCamera,
+                highlightScanRegion: false,
+                highlightCodeOutline: false,
+                maxScansPerSecond: 60, // MAXIMUM scanning speed - lightning fast!
+                returnDetailedScanResult: true
+            }
+        );
+
+        await qrScanner.start();
+        
+        startBtn.disabled = true;
+        stopBtn.disabled = false;
+        cameraSelect.disabled = true;
+        guardNameInput.disabled = true;
+        
+        scanStatus.textContent = 'Scanner active - Ready to scan';
+        scanStatus.className = 'position-absolute top-0 start-0 m-2 px-3 py-1 rounded bg-success text-white';
+        
+    } catch (error) {
+        console.error('Error starting scanner:', error);
+        
+        let errorMessage = 'Failed to start camera: ';
+        if (error.name === 'NotAllowedError') {
+            errorMessage += 'Camera access denied. Please allow camera access and try again.';
+        } else if (error.name === 'NotFoundError') {
+            errorMessage += 'No camera found. Please connect a camera and try again.';
+        } else if (error.name === 'NotSupportedError') {
+            errorMessage += 'Camera not supported by this browser.';
+        } else {
+            errorMessage += error.message;
+        }
+        
+        alert(errorMessage);
+        
+        scanStatus.textContent = 'Camera error';
+        scanStatus.className = 'position-absolute top-0 start-0 m-2 px-3 py-1 rounded bg-danger text-white';
+    }
+}
+
+// Stop scanning
+function stopScanning() {
+    if (qrScanner) {
+        qrScanner.destroy();
+        qrScanner = null;
+    }
+    
+    startBtn.disabled = false;
+    stopBtn.disabled = true;
+    cameraSelect.disabled = false;
+    guardNameInput.disabled = false;
+    
+    scanStatus.textContent = 'Scanner stopped';
+    scanStatus.className = 'position-absolute top-0 start-0 m-2 px-3 py-1 rounded bg-secondary text-white';
+}
+
+// Toggle sound
+function toggleSound() {
+    soundEnabled = !soundEnabled;
+    toggleSoundBtn.innerHTML = soundEnabled 
+        ? '<i class="fas fa-volume-up"></i> Sound: ON'
+        : '<i class="fas fa-volume-mute"></i> Sound: OFF';
+    toggleSoundBtn.className = soundEnabled 
+        ? 'btn btn-outline-secondary'
+        : 'btn btn-outline-danger';
+}
+
+// Event listeners
+startBtn.addEventListener('click', startScanning);
+stopBtn.addEventListener('click', stopScanning);
+toggleSoundBtn.addEventListener('click', toggleSound);
+
+// Initialize
+window.addEventListener('load', async () => {
+    // Request camera permissions first
+    try {
+        await navigator.mediaDevices.getUserMedia({ video: true });
+        console.log('Camera permission granted');
+    } catch (error) {
+        console.warn('Camera permission denied or not available:', error);
+        scanStatus.textContent = 'Camera permission required';
+        scanStatus.className = 'position-absolute top-0 start-0 m-2 px-3 py-1 rounded bg-warning text-dark';
+    }
+    
+    await loadCameras();
+    await initSignalR();
+});
+
+// Cleanup on page unload
+window.addEventListener('beforeunload', () => {
+    if (qrScanner) {
+        qrScanner.destroy();
+    }
+    if (connection) {
+        connection.stop();
+    }
+});
+</script>
+
+@section Scripts {
+    <script src="https://unpkg.com/@@microsoft/signalr@@8.0.0/dist/browser/signalr.min.js"></script>
+    <script src="https://unpkg.com/qr-scanner@@1.4.2/qr-scanner.umd.min.js"></script>
+}
